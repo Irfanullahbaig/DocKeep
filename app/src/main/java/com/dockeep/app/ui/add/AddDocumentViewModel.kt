@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.dockeep.app.data.repository.DocumentRepository
 import com.dockeep.app.data.storage.LocalFileStorage
 import com.dockeep.app.domain.Category
+import com.dockeep.app.domain.CustomFolders
 import com.dockeep.app.domain.DefaultCategory
 import com.dockeep.app.domain.parseDocumentNotes
 import com.dockeep.app.ocr.DocumentOcrScanner
@@ -75,7 +76,8 @@ class AddDocumentViewModel(
         AddDocumentUiState(
             isEdit = editId != null,
             documentId = editId,
-            categoryId = DefaultCategory.resolve(presetCategory).id
+            categoryId = presetCategory?.takeIf(CustomFolders::isCustom)
+                ?: DefaultCategory.resolve(presetCategory).id
         )
     )
     val uiState: StateFlow<AddDocumentUiState> = _uiState.asStateFlow()
@@ -122,9 +124,22 @@ class AddDocumentViewModel(
 
     fun onNameChange(value: String) = _uiState.update { it.copy(name = value, error = null).withoutAuto("name") }
     fun onGroupChange(groupId: String) = _uiState.update { state ->
-        val current = DefaultCategory.fromId(state.categoryId)
-        val next = if (current.group.id == groupId) current else DefaultCategory.resolve(groupId)
+        if (CustomFolders.isCustom(groupId)) return@update state.copy(categoryId = groupId)
+        val current = DefaultCategory.entries.firstOrNull { it.id == state.categoryId }
+        val next = if (current?.group?.id == groupId) current else DefaultCategory.resolve(groupId)
         state.copy(categoryId = next.id)
+    }
+
+    /** Creates a folder from the category picker and files this document in it. */
+    fun createFolder(name: String, emoji: String, onDone: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.createFolder(name, emoji) }
+                .onSuccess { id ->
+                    _uiState.update { it.copy(categoryId = id) }
+                    onDone()
+                }
+                .onFailure { onError(it.message ?: "Couldn’t create the folder.") }
+        }
     }
 
     fun onCategoryChange(value: String) = _uiState.update { it.copy(categoryId = value) }
@@ -164,8 +179,8 @@ class AddDocumentViewModel(
         }
     }
 
-    fun onCaptureFile(file: File) {
-        val guessedName = _uiState.value.name.ifBlank { "Scanned document" }
+    fun onCaptureFile(file: File, suggestedName: String = PLACEHOLDER_SCAN_NAME) {
+        val guessedName = _uiState.value.name.ifBlank { suggestedName }
         _uiState.update {
             it.copy(
                 pendingUri = null,
@@ -217,7 +232,7 @@ class AddDocumentViewModel(
             var next = current.copy(ocrScanning = false)
             val filled = current.autoFilled.toMutableSet()
             data.usable(OcrFieldKey.NAME)?.text?.let { value ->
-                if (current.name.isBlank() || current.name == "Scanned document") {
+                if (current.name.isBlank() || current.name in PLACEHOLDER_NAMES) {
                     next = next.copy(name = value)
                     filled += "name"
                 }
@@ -397,6 +412,10 @@ class AddDocumentViewModel(
         return if (missing.isEmpty()) user else (user + "\n" + missing.joinToString("\n")).trim()
     }
 }
+
+const val PLACEHOLDER_SCAN_NAME = "Scanned document"
+const val PLACEHOLDER_ID_CARD_NAME = "ID card"
+private val PLACEHOLDER_NAMES = setOf(PLACEHOLDER_SCAN_NAME, PLACEHOLDER_ID_CARD_NAME)
 
 private fun AddDocumentUiState.withoutAuto(field: String): AddDocumentUiState =
     copy(autoFilled = autoFilled - field)

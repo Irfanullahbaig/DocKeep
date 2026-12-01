@@ -2,11 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        No CAMERA or storage permissions on purpose. Photos are taken by the phone's camera app
-        (which needs no permission unless CAMERA is declared here, and then crashes until it's
-        granted), and images/PDFs come from the system photo picker and file picker, which only
-        hand DocKeep the files the user chooses. Google Play also restricts READ_MEDIA_IMAGES.
+        CAMERA is used only by the in-app ID card camera (front/back with a card-shaped guide).
+        It's requested at runtime the first time that camera opens; the "Take photo" option still
+        uses the phone's camera app and asks for the permission first if it hasn't been granted.
+        No storage permissions: images and PDFs come from the system photo picker and file
+        picker, which only hand DocKeep the files the user chooses. Google Play also restricts
+        READ_MEDIA_IMAGES.
     -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

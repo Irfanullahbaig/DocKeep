@@ -3,6 +3,7 @@ package com.dockeep.app.data.storage
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import com.dockeep.app.domain.CustomFolders
 import com.dockeep.app.domain.DefaultCategory
 import com.dockeep.app.domain.FileType
 import kotlinx.coroutines.Dispatchers
@@ -32,8 +33,13 @@ class LocalFileStorage(private val context: Context) {
         ocrTempDir().listFiles()?.forEach { runCatching { it.delete() } }
     }
 
+    /** Folder (relative to the documents root) that holds a category's files. */
+    fun folderFor(categoryId: String): String =
+        if (CustomFolders.isCustom(categoryId)) CustomFolders.folderName(categoryId)
+        else DefaultCategory.fromId(categoryId).folderName
+
     fun categoryDir(categoryId: String): File =
-        File(documentsRoot, DefaultCategory.fromId(categoryId).folderName).apply { mkdirs() }
+        File(documentsRoot, folderFor(categoryId)).apply { mkdirs() }
 
     fun fileFor(relativePath: String): File {
         val safe = normalizeSafeRelativePath(relativePath) ?: return File(documentsRoot, ".missing")
@@ -107,7 +113,7 @@ class LocalFileStorage(private val context: Context) {
             dest.outputStream().use { output -> input.copyTo(output) }
         } ?: error("Unable to read the selected file.")
         ImportedFile(
-            relativePath = "${DefaultCategory.fromId(categoryId).folderName}/${dest.name}",
+            relativePath = "${folderFor(categoryId)}/${dest.name}",
             mimeType = mimeType,
             fileType = fileType
         )
@@ -123,7 +129,7 @@ class LocalFileStorage(private val context: Context) {
         val dest = File(categoryDir(categoryId), "$documentId.$extension")
         source.copyTo(dest, overwrite = true)
         ImportedFile(
-            relativePath = "${DefaultCategory.fromId(categoryId).folderName}/${dest.name}",
+            relativePath = "${folderFor(categoryId)}/${dest.name}",
             mimeType = mimeType,
             fileType = if (mimeType == "application/pdf") FileType.PDF else FileType.IMAGE
         )
@@ -140,12 +146,12 @@ class LocalFileStorage(private val context: Context) {
         if (current.canonicalPath == dest.canonicalPath) return@withContext currentRelativePath
         current.copyTo(dest, overwrite = true)
         if (current.absolutePath != dest.absolutePath) current.delete()
-        "${DefaultCategory.fromId(newCategoryId).folderName}/${dest.name}"
+        "${folderFor(newCategoryId)}/${dest.name}"
     }
 
     fun removeCategoryFolder(folderName: String) {
         val dir = File(documentsRoot, folderName)
-        if (dir.exists()) dir.deleteRecursively()
+        if (dir.exists() && isInside(documentsRoot, dir)) dir.deleteRecursively()
     }
 
     fun delete(relativePath: String) {

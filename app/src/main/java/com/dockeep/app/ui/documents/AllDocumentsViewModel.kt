@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dockeep.app.data.repository.DocumentRepository
 import com.dockeep.app.domain.Category
+import com.dockeep.app.domain.CustomFolders
 import com.dockeep.app.domain.DefaultCategory
 import com.dockeep.app.domain.DocumentGroup
 import com.dockeep.app.domain.DocumentItem
@@ -27,7 +28,10 @@ data class AllDocumentsUiState(
     val expiryChip: ExpiryChip = ExpiryChip.ALL,
     val groups: List<Category> = emptyList(),
     val types: List<Category> = emptyList(),
-    val visible: List<DocumentItem> = emptyList()
+    val visible: List<DocumentItem> = emptyList(),
+    /** Set when the selected folder is one the user made, so it can be renamed or deleted. */
+    val customFolder: Category? = null,
+    val folderMessage: String? = null
 )
 
 class AllDocumentsViewModel(
@@ -37,6 +41,7 @@ class AllDocumentsViewModel(
     private val query = MutableStateFlow("")
     private val selectedGroupId: MutableStateFlow<String?>
     private val selectedTypeId: MutableStateFlow<String?>
+    private val folderMessage = MutableStateFlow<String?>(null)
     private val expiryChip = MutableStateFlow(
         when (savedStateHandle.get<String>("expiry")) {
             "soon" -> ExpiryChip.DUE
@@ -49,7 +54,8 @@ class AllDocumentsViewModel(
         val requested = savedStateHandle.get<String>("categoryId")?.ifBlank { null }
         val group = requested?.let(DocumentGroup::fromId)
         val type = DefaultCategory.entries.firstOrNull { it.id == requested }
-        selectedGroupId = MutableStateFlow(group?.id ?: type?.group?.id)
+        val custom = requested?.takeIf(CustomFolders::isCustom)
+        selectedGroupId = MutableStateFlow(group?.id ?: type?.group?.id ?: custom)
         selectedTypeId = MutableStateFlow(type?.id)
     }
 
@@ -59,18 +65,18 @@ class AllDocumentsViewModel(
         query,
         combine(selectedGroupId, selectedTypeId, expiryChip) { groupId, typeId, expiry ->
             Triple(groupId, typeId, expiry)
-        }
-    ) { documents, categories, q, selection ->
+        },
+        folderMessage
+    ) { documents, categories, q, selection, message ->
         val (groupId, typeId, expiry) = selection
         val filtered = documents.filter { doc ->
-            val known = DefaultCategory.entries.firstOrNull { it.id == doc.categoryId }
             val matchesQuery = q.isBlank() ||
                 doc.name.contains(q, ignoreCase = true) ||
                 doc.documentNumber?.contains(q, ignoreCase = true) == true ||
                 doc.notes?.contains(q, ignoreCase = true) == true ||
                 doc.categoryName.contains(q, ignoreCase = true) ||
                 doc.groupName.contains(q, ignoreCase = true)
-            val matchesGroup = groupId == null || known?.group?.id == groupId
+            val matchesGroup = groupId == null || doc.groupId == groupId
             val matchesType = typeId == null || doc.categoryId == typeId
             val matchesExpiry = when (expiry) {
                 ExpiryChip.ALL -> true
@@ -82,19 +88,24 @@ class AllDocumentsViewModel(
             matchesQuery && matchesGroup && matchesType && matchesExpiry
         }
         val group = groupId?.let(DocumentGroup::fromId)
+        val customFolder = categories.firstOrNull { it.isCustom && it.id == groupId }
         AllDocumentsUiState(
             query = q,
             title = when {
                 expiry == ExpiryChip.DUE -> "Expiring & expired"
                 group != null -> group.displayName
+                customFolder != null -> customFolder.name
                 else -> "All documents"
             },
             selectedGroupId = groupId,
             selectedTypeId = typeId,
             expiryChip = expiry,
             groups = categories.asGroups(),
-            types = categories.filter { it.groupId == groupId },
-            visible = filtered
+            // A custom folder is its own single type, so it has no type chips.
+            types = if (customFolder != null) emptyList() else categories.filter { it.groupId == groupId },
+            visible = filtered,
+            customFolder = customFolder,
+            folderMessage = message
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllDocumentsUiState())
 
@@ -113,6 +124,26 @@ class AllDocumentsViewModel(
 
     fun onExpiryChip(chip: ExpiryChip) {
         expiryChip.value = chip
+    }
+
+    fun renameFolder(id: String, name: String, emoji: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.renameFolder(id, name, emoji) }
+                .onSuccess { onDone() }
+                .onFailure { folderMessage.value = it.message ?: "Couldn’t rename the folder." }
+        }
+    }
+
+    fun deleteFolder(id: String) {
+        viewModelScope.launch {
+            runCatching { repository.deleteFolder(id) }
+                .onSuccess { onGroupSelected(null) }
+                .onFailure { folderMessage.value = it.message ?: "Couldn’t delete the folder." }
+        }
+    }
+
+    fun clearFolderMessage() {
+        folderMessage.value = null
     }
 
     fun delete(id: String) {

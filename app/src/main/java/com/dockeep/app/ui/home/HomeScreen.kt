@@ -37,6 +37,8 @@ import com.dockeep.app.ui.components.ConfirmDeleteDialog
 import com.dockeep.app.ui.components.DocKeepBrand
 import com.dockeep.app.ui.components.DocumentRow
 import com.dockeep.app.ui.components.EmptyState
+import com.dockeep.app.ui.components.FolderDialog
+import com.dockeep.app.ui.components.NewFolderCard
 import com.dockeep.app.ui.components.SectionHeader
 import com.dockeep.app.ui.components.StatCard
 
@@ -53,6 +55,8 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<DocumentItem?>(null) }
+    var creatingFolder by remember { mutableStateOf(false) }
+    var folderError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -100,17 +104,28 @@ fun HomeScreen(
                     onAction = onDocuments
                 )
             }
-            items(state.categories.chunked(2)) { row ->
+            // A trailing null slot is the "New folder" card.
+            items((state.categories + null).chunked(2)) { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     row.forEach { category ->
-                        CategoryCard(
-                            category = category,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onCategory(category.id) }
-                        )
+                        if (category == null) {
+                            NewFolderCard(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    folderError = null
+                                    creatingFolder = true
+                                }
+                            )
+                        } else {
+                            CategoryCard(
+                                category = category,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onCategory(category.id) }
+                            )
+                        }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -159,6 +174,25 @@ fun HomeScreen(
             }
             item { Spacer(Modifier.height(8.dp)) }
         }
+    }
+
+    if (creatingFolder) {
+        FolderDialog(
+            existing = null,
+            error = folderError,
+            onDismiss = { creatingFolder = false },
+            onConfirm = { name, emoji ->
+                viewModel.createFolder(
+                    name = name,
+                    emoji = emoji,
+                    onCreated = { id ->
+                        creatingFolder = false
+                        onCategory(id)
+                    },
+                    onError = { folderError = it }
+                )
+            }
+        )
     }
 
     pendingDelete?.let { document ->

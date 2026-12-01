@@ -27,18 +27,83 @@ enum class FieldProfile {
     CONTACT
 }
 
+/** Which fields the add/edit form shows, and which ones Scan & Auto-Fill may fill. */
+interface CategoryFields {
+    val profile: FieldProfile
+    val numberLabel: String
+    val nameLabel: String
+    val issueLabel: String
+    val expiryLabel: String
+    override val showsFatherName: Boolean
+    override val showsDateOfBirth: Boolean
+    override val showsIssueDate: Boolean
+    override val showsExpiry: Boolean
+    override val showsVehicleIds: Boolean
+    override val showsClinical: Boolean
+    override val showsPhone: Boolean
+}
+
+/** Fields for documents in a folder the user created (Education, Scholarships, ...). */
+object CustomFolderFields : CategoryFields {
+    override val profile = FieldProfile.RECORD
+    override val numberLabel = "Reference number (optional)"
+    override val nameLabel = "Document name"
+    override val issueLabel = "Issue date (optional)"
+    override val expiryLabel = "Expiry date (optional)"
+    override val showsFatherName = false
+    override val showsDateOfBirth = false
+    override val showsIssueDate = true
+    override val showsExpiry = true
+    override val showsVehicleIds = false
+    override val showsClinical = false
+    override val showsPhone = false
+}
+
+/**
+ * Folders the user creates. They are stored as rows in the same categories table as the built-in
+ * types (no schema change), with ids like "custom_<uuid>", and act as their own top-level group.
+ */
+object CustomFolders {
+    const val ID_PREFIX = "custom_"
+    private const val ROOT = "Custom"
+    private val idPattern = Regex("^custom_[a-z0-9-]{1,64}$")
+
+    const val MAX_NAME_LENGTH = 40
+
+    val emojiChoices = listOf(
+        "📁", "🎓", "📚", "🏆", "💼", "🏦", "🧾", "💳",
+        "📜", "🏢", "👨‍👩‍👧", "🐾", "⚖️", "🕌", "⭐", "📝"
+    )
+
+    /** Only well-formed ids count, so a crafted backup can't point a folder outside storage. */
+    fun isCustom(id: String?): Boolean = id != null && idPattern.matches(id)
+
+    fun newId(): String = ID_PREFIX + java.util.UUID.randomUUID().toString()
+
+    /** On-disk folder; uses the id, not the name, so renaming never moves files. */
+    fun folderName(id: String): String = "$ROOT/$id"
+}
+
+fun fieldsFor(categoryId: String?): CategoryFields =
+    if (CustomFolders.isCustom(categoryId)) CustomFolderFields else DefaultCategory.fromId(categoryId.orEmpty())
+
+/** The top-level folder a category belongs to: a built-in group id, or the custom folder itself. */
+fun groupIdFor(categoryId: String): String =
+    if (CustomFolders.isCustom(categoryId)) categoryId
+    else DefaultCategory.entries.firstOrNull { it.id == categoryId }?.group?.id.orEmpty()
+
 enum class DefaultCategory(
     val id: String,
     val displayName: String,
     val folderName: String,
     val sortOrder: Int,
     val group: DocumentGroup,
-    val profile: FieldProfile,
-    val numberLabel: String,
-    val nameLabel: String = "Document name",
-    val issueLabel: String = "Issue date (optional)",
-    val expiryLabel: String = "Expiry date (optional)"
-) {
+    override val profile: FieldProfile,
+    override val numberLabel: String,
+    override val nameLabel: String = "Document name",
+    override val issueLabel: String = "Issue date (optional)",
+    override val expiryLabel: String = "Expiry date (optional)"
+) : CategoryFields {
     PASSPORT(
         "identity_passport", "Passport", "Identity/Passport", 0,
         DocumentGroup.IDENTITY, FieldProfile.IDENTITY, "Passport number", "Full name"
@@ -208,11 +273,14 @@ data class Category(
     val documentCount: Int = 0,
     val groupId: String = "",
     val groupName: String = ""
-)
+) {
+    val isCustom: Boolean get() = CustomFolders.isCustom(id)
+}
 
+/** Built-in groups first, then the user's own folders in the order they were made. */
 fun List<Category>.asGroups(): List<Category> {
     val counts = groupBy { it.groupId }
-    return DocumentGroup.entries.map { group ->
+    val builtIn = DocumentGroup.entries.map { group ->
         Category(
             id = group.id,
             name = group.displayName,
@@ -224,6 +292,7 @@ fun List<Category>.asGroups(): List<Category> {
             groupName = group.displayName
         )
     }
+    return builtIn + filter { it.isCustom }.sortedBy { it.sortOrder }
 }
 
 data class DocumentItem(
@@ -232,6 +301,7 @@ data class DocumentItem(
     val categoryId: String,
     val categoryName: String,
     val categoryEmoji: String,
+    val groupId: String = "",
     val groupName: String = "",
     val documentNumber: String?,
     val issueDate: Long?,
