@@ -34,13 +34,13 @@ interface CategoryFields {
     val nameLabel: String
     val issueLabel: String
     val expiryLabel: String
-    override val showsFatherName: Boolean
-    override val showsDateOfBirth: Boolean
-    override val showsIssueDate: Boolean
-    override val showsExpiry: Boolean
-    override val showsVehicleIds: Boolean
-    override val showsClinical: Boolean
-    override val showsPhone: Boolean
+    val showsFatherName: Boolean
+    val showsDateOfBirth: Boolean
+    val showsIssueDate: Boolean
+    val showsExpiry: Boolean
+    val showsVehicleIds: Boolean
+    val showsClinical: Boolean
+    val showsPhone: Boolean
 }
 
 /** Fields for documents in a folder the user created (Education, Scholarships, ...). */
@@ -201,21 +201,21 @@ enum class DefaultCategory(
 
     val emoji: String get() = group.emoji
 
-    val showsFatherName: Boolean get() = profile == FieldProfile.IDENTITY_CARD
+    override val showsFatherName: Boolean get() = profile == FieldProfile.IDENTITY_CARD
 
-    val showsDateOfBirth: Boolean
+    override val showsDateOfBirth: Boolean
         get() = profile == FieldProfile.IDENTITY_CARD || profile == FieldProfile.IDENTITY
 
-    val showsIssueDate: Boolean get() = profile != FieldProfile.CONTACT
+    override val showsIssueDate: Boolean get() = profile != FieldProfile.CONTACT
 
-    val showsExpiry: Boolean
+    override val showsExpiry: Boolean
         get() = this != PRESCRIPTION && profile != FieldProfile.CONTACT
 
-    val showsVehicleIds: Boolean get() = profile == FieldProfile.VEHICLE
+    override val showsVehicleIds: Boolean get() = profile == FieldProfile.VEHICLE
 
-    val showsClinical: Boolean get() = profile == FieldProfile.MEDICAL
+    override val showsClinical: Boolean get() = profile == FieldProfile.MEDICAL
 
-    val showsPhone: Boolean
+    override val showsPhone: Boolean
         get() = profile == FieldProfile.IDENTITY_CARD ||
             profile == FieldProfile.IDENTITY ||
             profile == FieldProfile.MEDICAL ||
