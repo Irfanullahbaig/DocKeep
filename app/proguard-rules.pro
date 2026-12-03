@@ -34,6 +34,17 @@
     <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# WorkManager constructs the daily Google Drive backup worker by class name.
+-keep class com.dockeep.app.cloud.CloudBackupWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# Credential Manager loads its Play Services provider by reflection (Google sign-in).
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** {
+    *;
+}
+
 # Manifest receiver constructor under strict R8 keep rules.
 -keep class com.dockeep.app.notifications.ExpiryNotificationReceiver {
     <init>();

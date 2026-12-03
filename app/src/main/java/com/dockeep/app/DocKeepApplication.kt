@@ -1,6 +1,7 @@
 package com.dockeep.app
 
 import android.app.Application
+import com.dockeep.app.cloud.CloudBackup
 import com.dockeep.app.di.AppContainer
 import com.dockeep.app.notifications.ExpiryNotifications
 import com.dockeep.app.notifications.PushNotifications
@@ -29,6 +30,15 @@ class DocKeepApplication : Application() {
                 val settings = container.settingsRepository.settings.first()
                 if (settings.expiryNotificationsEnabled) {
                     ExpiryNotifications.schedule(this@DocKeepApplication)
+                }
+            }
+            // Keeps the owner's users list current (last seen, app version) for signed-in users.
+            runCatching {
+                if (container.cloudAccount.user.value != null) {
+                    container.cloudAccount.recordVisit(container.documentRepository.getAllDocuments().size)
+                    if (container.cloudBackup.status.value.autoBackup) {
+                        CloudBackup.schedule(this@DocKeepApplication)
+                    }
                 }
             }
         }

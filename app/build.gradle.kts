@@ -113,6 +113,15 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    // Optional account (Google or email), a users list in Firestore, and usage stats.
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    // Google sign-in through Credential Manager, and Drive access for cloud backups.
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    implementation(libs.play.services.auth)
     testImplementation("junit:junit:4.13.2")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

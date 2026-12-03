@@ -82,7 +82,7 @@ class LocalFileStorage(private val context: Context) {
     /** Deletes leftover camera shots and crop edits older than a day; they're copies of documents. */
     fun clearStaleTemps(maxAgeMillis: Long = 24 * 60 * 60_000L) {
         val cutoff = System.currentTimeMillis() - maxAgeMillis
-        listOf("captures", "edits", "imports", "ocr", "restore", "restore-root").forEach { name ->
+        listOf("captures", "edits", "imports", "ocr", "restore", "restore-root", "cloud").forEach { name ->
             File(context.cacheDir, name).listFiles()?.forEach { file ->
                 if (file.lastModified() < cutoff) runCatching { file.deleteRecursively() }
             }

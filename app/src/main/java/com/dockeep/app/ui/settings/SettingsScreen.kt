@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dockeep.app.ui.LocalAppContainer
+import com.dockeep.app.ui.account.AccountViewModel
+import com.dockeep.app.ui.account.CloudSection
 import com.dockeep.app.ui.components.launchExternal
 import com.dockeep.app.domain.AutoLockTimeout
 import com.dockeep.app.domain.ThemeMode
@@ -59,7 +61,9 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    authenticator: BiometricAuthenticator
+    accountViewModel: AccountViewModel,
+    authenticator: BiometricAuthenticator,
+    onOpenSignIn: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
@@ -104,6 +108,18 @@ fun SettingsScreen(
                 .padding(padding),
             contentPadding = PaddingValues(20.dp)
         ) {
+            item {
+                Text("Account and backup", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                CloudSection(
+                    viewModel = accountViewModel,
+                    onOpenSignIn = onOpenSignIn,
+                    onMessage = { message ->
+                        viewModel.showMessage(message)
+                        viewModel.refreshStorage()
+                    }
+                )
+                Spacer(Modifier.height(20.dp))
+            }
             item {
                 Text("Security", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                 SoftCard(Modifier.fillMaxWidth()) {
@@ -226,7 +242,9 @@ fun SettingsScreen(
             item {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "DocKeep is fully offline. Documents never leave this device unless you share or export them yourself.",
+                    "Documents are stored on this phone. They only leave it when you share or export them, " +
+                        "or back them up to your own Google Drive. DocKeep collects anonymous usage statistics " +
+                        "(like how many people use the app) to improve it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
