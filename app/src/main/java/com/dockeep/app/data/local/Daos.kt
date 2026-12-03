@@ -27,6 +27,18 @@ interface CategoryDao {
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(category: CategoryEntity)
+
+    @Query("UPDATE categories SET name = :name, emoji = :emoji WHERE id = :id")
+    suspend fun rename(id: String, name: String, emoji: String)
+
+    @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): CategoryEntity?
+
+    @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM categories")
+    suspend fun maxSortOrder(): Int
+
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 
@@ -52,6 +64,9 @@ interface DocumentDao {
 
     @Query("SELECT * FROM documents WHERE categoryId = :categoryId")
     suspend fun getByCategory(categoryId: String): List<DocumentEntity>
+
+    @Query("SELECT COUNT(*) FROM documents WHERE categoryId = :categoryId")
+    suspend fun countInCategory(categoryId: String): Int
 
     @Query("SELECT * FROM documents ORDER BY updatedAt DESC")
     suspend fun getAll(): List<DocumentEntity>

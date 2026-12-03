@@ -13,9 +13,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -26,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +46,7 @@ import com.dockeep.app.domain.DocumentItem
 import com.dockeep.app.ui.components.ConfirmDeleteDialog
 import com.dockeep.app.ui.components.DocumentRow
 import com.dockeep.app.ui.components.EmptyState
+import com.dockeep.app.ui.components.FolderDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,12 +58,40 @@ fun AllDocumentsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<DocumentItem?>(null) }
+    var editingFolder by remember { mutableStateOf(false) }
+    var confirmFolderDelete by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.folderMessage) {
+        val message = state.folderMessage ?: return@LaunchedEffect
+        if (editingFolder) {
+            renameError = message
+        } else {
+            snackbar.showSnackbar(message)
+        }
+        viewModel.clearFolderMessage()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(state.title) },
+                actions = {
+                    if (state.customFolder != null) {
+                        IconButton(onClick = {
+                            renameError = null
+                            editingFolder = true
+                        }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Rename folder")
+                        }
+                        IconButton(onClick = { confirmFolderDelete = true }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete folder")
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         },
@@ -163,6 +200,45 @@ fun AllDocumentsScreen(
                 }
             }
         }
+    }
+
+    val folder = state.customFolder
+    if (editingFolder && folder != null) {
+        FolderDialog(
+            existing = folder,
+            error = renameError,
+            onDismiss = { editingFolder = false },
+            onConfirm = { name, emoji ->
+                viewModel.renameFolder(folder.id, name, emoji) { editingFolder = false }
+            }
+        )
+    }
+    if (confirmFolderDelete && folder != null) {
+        AlertDialog(
+            onDismissRequest = { confirmFolderDelete = false },
+            title = { Text(if (folder.documentCount == 0) "Delete “${folder.name}”?" else "“${folder.name}” isn’t empty") },
+            text = {
+                Text(
+                    if (folder.documentCount == 0) "The folder is empty. This can’t be undone."
+                    else "Move or delete the documents in this folder first. Nothing will be deleted."
+                )
+            },
+            confirmButton = {
+                if (folder.documentCount == 0) {
+                    TextButton(onClick = {
+                        confirmFolderDelete = false
+                        viewModel.deleteFolder(folder.id)
+                    }) { Text("Delete") }
+                } else {
+                    TextButton(onClick = { confirmFolderDelete = false }) { Text("OK") }
+                }
+            },
+            dismissButton = {
+                if (folder.documentCount == 0) {
+                    TextButton(onClick = { confirmFolderDelete = false }) { Text("Cancel") }
+                }
+            }
+        )
     }
 
     pendingDelete?.let { document ->

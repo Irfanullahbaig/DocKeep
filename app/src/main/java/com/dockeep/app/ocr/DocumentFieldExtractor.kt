@@ -1,6 +1,7 @@
 package com.dockeep.app.ocr
 
-import com.dockeep.app.domain.DefaultCategory
+import com.dockeep.app.domain.CategoryFields
+import com.dockeep.app.domain.fieldsFor
 import com.dockeep.app.domain.FieldProfile
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -13,7 +14,7 @@ object DocumentFieldExtractor {
     fun extract(lines: List<String>, fullText: String, categoryId: String): List<ExtractedField> {
         val cleaned = lines.map { normalizeLine(it) }.filter { it.isNotBlank() }
         if (cleaned.isEmpty()) return emptyList()
-        val category = DefaultCategory.fromId(categoryId)
+        val category = fieldsFor(categoryId)
         val labeled = mutableListOf<ExtractedField>()
         cleaned.forEachIndexed { index, line ->
             val next = cleaned.getOrNull(index + 1).orEmpty()
@@ -23,7 +24,7 @@ object DocumentFieldExtractor {
         return merge(labeled, unlabeled, category)
     }
 
-    private fun matchLabeled(line: String, next: String, category: DefaultCategory): ExtractedField? {
+    private fun matchLabeled(line: String, next: String, category: CategoryFields): ExtractedField? {
         val (label, inlineValue) = splitLabel(line) ?: return null
         val value = inlineValue.ifBlank { next.takeUnless { splitLabel(it) != null }.orEmpty() }.trim()
         if (value.isBlank() || value.length > 80) return null
@@ -56,7 +57,7 @@ object DocumentFieldExtractor {
     private fun unlabeledCandidates(
         lines: List<String>,
         fullText: String,
-        category: DefaultCategory
+        category: CategoryFields
     ): List<ExtractedField> {
         val haystack = "$fullText\n${lines.joinToString("\n")}"
         val found = mutableListOf<ExtractedField>()
@@ -98,7 +99,7 @@ object DocumentFieldExtractor {
     private fun merge(
         labeled: List<ExtractedField>,
         unlabeled: List<ExtractedField>,
-        category: DefaultCategory
+        category: CategoryFields
     ): List<ExtractedField> {
         val byKey = linkedMapOf<OcrFieldKey, ExtractedField>()
         fun accept(field: ExtractedField?) {
@@ -128,7 +129,7 @@ object DocumentFieldExtractor {
     private fun assignUnlabeledDates(
         dates: List<Long>,
         into: MutableMap<OcrFieldKey, ExtractedField>,
-        category: DefaultCategory
+        category: CategoryFields
     ) {
         if (dates.isEmpty()) return
         val today = LocalDate.now(ZoneOffset.UTC)
@@ -168,7 +169,7 @@ object DocumentFieldExtractor {
         }
     }
 
-    private fun fieldAllowed(key: OcrFieldKey, category: DefaultCategory): Boolean = when (category.profile) {
+    private fun fieldAllowed(key: OcrFieldKey, category: CategoryFields): Boolean = when (category.profile) {
         FieldProfile.IDENTITY_CARD -> key in setOf(
             OcrFieldKey.NAME, OcrFieldKey.FATHER_NAME, OcrFieldKey.DOCUMENT_NUMBER,
             OcrFieldKey.DATE_OF_BIRTH, OcrFieldKey.ISSUE_DATE, OcrFieldKey.EXPIRY_DATE, OcrFieldKey.PHONE_NUMBER
@@ -329,7 +330,7 @@ object DocumentFieldExtractor {
         label.contains("cnic") || label.contains("national id") || label.contains("nic") ||
             label.contains("id number") || label.contains("id no") || label.contains("identity")
 
-    private fun isDocumentNumberLabel(label: String, category: DefaultCategory) =
+    private fun isDocumentNumberLabel(label: String, category: CategoryFields) =
         label.contains("document no") || label.contains("document number") ||
             label.contains("card number") || label.contains("card no") ||
             label.contains("passport") || label.contains("license") || label.contains("licence") ||

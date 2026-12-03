@@ -41,6 +41,19 @@ class HomeViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
+    fun createFolder(
+        name: String,
+        emoji: String,
+        onCreated: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching { repository.createFolder(name, emoji) }
+                .onSuccess(onCreated)
+                .onFailure { onError(it.message ?: "Couldn’t create the folder.") }
+        }
+    }
+
     fun delete(id: String) {
         viewModelScope.launch { repository.delete(id) }
     }

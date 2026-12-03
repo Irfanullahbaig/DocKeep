@@ -23,12 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -65,8 +68,14 @@ import coil.compose.AsyncImage
 import com.dockeep.app.data.storage.LocalFileStorage
 import com.dockeep.app.domain.Category
 import com.dockeep.app.domain.DefaultCategory
+import com.dockeep.app.domain.CustomFolders
 import com.dockeep.app.domain.DocumentGroup
+import com.dockeep.app.domain.asGroups
+import com.dockeep.app.domain.fieldsFor
+import com.dockeep.app.domain.groupIdFor
+import com.dockeep.app.ui.components.FolderDialog
 import com.dockeep.app.ui.components.PdfFirstPage
+import com.dockeep.app.ui.capture.IdCardCaptureScreen
 import com.dockeep.app.ui.edit.ImageAdjustScreen
 import com.dockeep.app.ui.LocalAppContainer
 import com.dockeep.app.ui.components.launchExternal
@@ -103,12 +112,26 @@ fun AddDocumentScreen(
         if (uri != null) viewModel.onFilePicked(uri, "application/pdf")
     }
 
+    var idCardCapture by rememberSaveable { mutableStateOf(false) }
+
     LaunchedEffect(state.saved) { if (state.saved) onSaved() }
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)
             viewModel.clearError()
         }
+    }
+
+    if (idCardCapture) {
+        IdCardCaptureScreen(
+            storage = storage,
+            onCancel = { idCardCapture = false },
+            onDone = { file ->
+                viewModel.onCaptureFile(file, PLACEHOLDER_ID_CARD_NAME)
+                idCardCapture = false
+            }
+        )
+        return
     }
 
     val pendingAdjust = adjustSource
@@ -148,6 +171,7 @@ fun AddDocumentScreen(
         ) { showForm ->
             if (!showForm) {
                 SourcePicker(
+                    onIdCard = { idCardCapture = true },
                     onScan = takePicture,
                     onPhoto = takePicture,
                     onImage = {
@@ -184,6 +208,7 @@ fun AddDocumentScreen(
 
 @Composable
 private fun SourcePicker(
+    onIdCard: () -> Unit,
     onScan: () -> Unit,
     onPhoto: () -> Unit,
     onImage: () -> Unit,
@@ -203,6 +228,7 @@ private fun SourcePicker(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
+        IdCardSourceCard(onIdCard)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SourceCard("Scan with camera", "Capture a document", Icons.Rounded.DocumentScanner, Modifier.weight(1f), onScan)
             SourceCard("Take photo", "Use the camera", Icons.Rounded.CameraAlt, Modifier.weight(1f), onPhoto)
@@ -210,6 +236,42 @@ private fun SourcePicker(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SourceCard("Upload image", "Choose from gallery", Icons.Rounded.Image, Modifier.weight(1f), onImage)
             SourceCard("Upload PDF", "Import a PDF file", Icons.Rounded.PictureAsPdf, Modifier.weight(1f), onPdf)
+        }
+    }
+}
+
+@Composable
+private fun IdCardSourceCard(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Rounded.Badge,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(36.dp)
+            )
+            Spacer(Modifier.size(16.dp))
+            Column {
+                Text(
+                    "Scan ID card",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    "NIC, CNIC or any card-sized ID. Front and back, lined up with a card guide.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
     }
 }
@@ -253,18 +315,32 @@ private fun DocumentForm(
     var issuePicker by remember { mutableStateOf(false) }
     var expiryPicker by remember { mutableStateOf(false) }
     var dobPicker by remember { mutableStateOf(false) }
-    val category = DefaultCategory.fromId(state.categoryId)
-    val types = state.categories.filter { it.groupId == category.group.id }.ifEmpty {
-        DefaultCategory.inGroup(category.group).map {
-            Category(
-                id = it.id,
-                name = it.displayName,
-                emoji = it.emoji,
-                folderName = it.folderName,
-                sortOrder = it.sortOrder,
-                groupId = it.group.id,
-                groupName = it.group.displayName
-            )
+    var creatingFolder by remember { mutableStateOf(false) }
+    var folderError by remember { mutableStateOf<String?>(null) }
+    val category = fieldsFor(state.categoryId)
+    val isCustomFolder = CustomFolders.isCustom(state.categoryId)
+    val selectedGroupId = groupIdFor(state.categoryId)
+    val groups = state.categories.asGroups().ifEmpty {
+        DocumentGroup.entries.map {
+            Category(id = it.id, name = it.displayName, emoji = it.emoji, folderName = it.displayName, sortOrder = it.sortOrder)
+        }
+    }
+    val types = if (isCustomFolder) {
+        emptyList()
+    } else {
+        val known = DefaultCategory.fromId(state.categoryId)
+        state.categories.filter { it.groupId == known.group.id }.ifEmpty {
+            DefaultCategory.inGroup(known.group).map {
+                Category(
+                    id = it.id,
+                    name = it.displayName,
+                    emoji = it.emoji,
+                    folderName = it.folderName,
+                    sortOrder = it.sortOrder,
+                    groupId = it.group.id,
+                    groupName = it.group.displayName
+                )
+            }
         }
     }
 
@@ -330,11 +406,15 @@ private fun DocumentForm(
         )
         Text("Category", style = MaterialTheme.typography.titleSmall)
         CategoryChips(
-            groups = DocumentGroup.entries,
-            selectedGroupId = category.group.id,
+            groups = groups,
+            selectedGroupId = selectedGroupId,
             onGroup = viewModel::onGroupChange,
+            onNewFolder = {
+                folderError = null
+                creatingFolder = true
+            },
             types = types,
-            selectedTypeId = category.id,
+            selectedTypeId = state.categoryId,
             onType = viewModel::onCategoryChange
         )
         if (category.showsFatherName) {
@@ -471,6 +551,22 @@ private fun DocumentForm(
         )
     }
 
+    if (creatingFolder) {
+        FolderDialog(
+            existing = null,
+            error = folderError,
+            onDismiss = { creatingFolder = false },
+            onConfirm = { name, emoji ->
+                viewModel.createFolder(
+                    name = name,
+                    emoji = emoji,
+                    onDone = { creatingFolder = false },
+                    onError = { folderError = it }
+                )
+            }
+        )
+    }
+
     if (issuePicker) {
         DateDialog(
             initial = state.issueDate,
@@ -506,9 +602,10 @@ private fun DocumentForm(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryChips(
-    groups: List<DocumentGroup>,
+    groups: List<Category>,
     selectedGroupId: String,
     onGroup: (String) -> Unit,
+    onNewFolder: () -> Unit,
     types: List<Category>,
     selectedTypeId: String,
     onType: (String) -> Unit
@@ -518,10 +615,16 @@ private fun CategoryChips(
             FilterChip(
                 selected = selectedGroupId == group.id,
                 onClick = { onGroup(group.id) },
-                label = { Text("${group.emoji} ${group.displayName}") }
+                label = { Text("${group.emoji} ${group.name}") }
             )
         }
+        AssistChip(
+            onClick = onNewFolder,
+            label = { Text("New folder") },
+            leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        )
     }
+    if (types.isEmpty()) return
     Text("Type", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         types.forEach { type ->

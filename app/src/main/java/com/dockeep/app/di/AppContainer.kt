@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.dockeep.app.cloud.CloudAccount
+import com.dockeep.app.cloud.CloudBackup
+import com.dockeep.app.cloud.DriveBackup
 import com.dockeep.app.data.backup.BackupManager
 import com.dockeep.app.data.local.AppDatabase
 import com.dockeep.app.data.repository.DocumentRepository
@@ -12,6 +15,7 @@ import com.dockeep.app.data.settings.SettingsRepository
 import com.dockeep.app.data.storage.LocalFileStorage
 import com.dockeep.app.ocr.DocumentOcrScanner
 import com.dockeep.app.security.AppLockController
+import com.dockeep.app.ui.account.AccountViewModel
 import com.dockeep.app.ui.add.AddDocumentViewModel
 import com.dockeep.app.ui.details.DocumentDetailsViewModel
 import com.dockeep.app.ui.documents.AllDocumentsViewModel
@@ -32,6 +36,15 @@ class AppContainer(context: Context) {
         database = database
     )
     val appLockController: AppLockController = AppLockController()
+    val cloudAccount: CloudAccount = CloudAccount(appContext)
+    val driveBackup: DriveBackup = DriveBackup(appContext)
+    val cloudBackup: CloudBackup = CloudBackup(
+        context = appContext,
+        backupManager = backupManager,
+        database = database,
+        drive = driveBackup,
+        account = cloudAccount
+    )
 
     val viewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -53,6 +66,8 @@ class AppContainer(context: Context) {
                     DocumentDetailsViewModel(documentRepository, fileStorage, handle) as T
                 modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                     SettingsViewModel(settingsRepository, documentRepository, backupManager, appLockController) as T
+                modelClass.isAssignableFrom(AccountViewModel::class.java) ->
+                    AccountViewModel(cloudAccount, cloudBackup, driveBackup, documentRepository) as T
                 else -> error("Unknown ViewModel: ${modelClass.name}")
             }
         }

@@ -6,6 +6,8 @@ import com.dockeep.app.data.local.DocumentEntity
 import com.dockeep.app.data.storage.ImportedFile
 import com.dockeep.app.data.storage.LocalFileStorage
 import com.dockeep.app.domain.Category
+import com.dockeep.app.domain.CustomFolders
+import com.dockeep.app.domain.DocumentGroup
 import com.dockeep.app.domain.DefaultCategory
 import com.dockeep.app.domain.DocumentItem
 import com.dockeep.app.domain.ExpiryStatus
@@ -74,6 +76,7 @@ class DocumentRepository(
     val categories: Flow<List<Category>> = categoryDao.observeWithCounts().map { rows ->
         rows.map {
             val known = DefaultCategory.entries.firstOrNull { category -> category.id == it.category.id }
+            val custom = CustomFolders.isCustom(it.category.id)
             Category(
                 id = it.category.id,
                 name = known?.displayName ?: it.category.name,
@@ -81,8 +84,8 @@ class DocumentRepository(
                 folderName = known?.folderName ?: it.category.folderName,
                 sortOrder = it.category.sortOrder,
                 documentCount = it.documentCount,
-                groupId = known?.group?.id.orEmpty(),
-                groupName = known?.group?.displayName.orEmpty()
+                groupId = known?.group?.id ?: if (custom) it.category.id else "",
+                groupName = known?.group?.displayName ?: if (custom) it.category.name else ""
             )
         }
     }
@@ -220,6 +223,58 @@ class DocumentRepository(
         seedIfNeeded()
     }
 
+    /** Creates a top-level folder such as "Education". Returns the new folder's id. */
+    suspend fun createFolder(name: String, emoji: String): String {
+        seedIfNeeded()
+        val cleanName = validateFolderName(name, exceptId = null)
+        val id = CustomFolders.newId()
+        categoryDao.insert(
+            CategoryEntity(
+                id = id,
+                name = cleanName,
+                emoji = emoji.ifBlank { CustomFolders.emojiChoices.first() },
+                folderName = CustomFolders.folderName(id),
+                // Built-in types use group * 100 + n (max a few hundred); keep custom ones after them.
+                sortOrder = maxOf(categoryDao.maxSortOrder() + 1, 10_000)
+            )
+        )
+        storage.categoryDir(id)
+        return id
+    }
+
+    suspend fun renameFolder(id: String, name: String, emoji: String) {
+        require(CustomFolders.isCustom(id)) { "Built-in folders can’t be renamed." }
+        val cleanName = validateFolderName(name, exceptId = id)
+        categoryDao.rename(id, cleanName, emoji.ifBlank { CustomFolders.emojiChoices.first() })
+    }
+
+    /**
+     * Deletes an empty custom folder. Folders that still hold documents are refused, because the
+     * database would otherwise cascade-delete those documents.
+     */
+    suspend fun deleteFolder(id: String) {
+        require(CustomFolders.isCustom(id)) { "Built-in folders can’t be deleted." }
+        val count = documentDao.countInCategory(id)
+        check(count == 0) {
+            if (count == 1) "Move or delete the 1 document in this folder first."
+            else "Move or delete the $count documents in this folder first."
+        }
+        categoryDao.deleteById(id)
+        storage.removeCategoryFolder(CustomFolders.folderName(id))
+    }
+
+    private suspend fun validateFolderName(name: String, exceptId: String?): String {
+        val clean = name.trim().replace(Regex("\\s+"), " ")
+        require(clean.isNotEmpty()) { "Give the folder a name." }
+        require(clean.length <= CustomFolders.MAX_NAME_LENGTH) {
+            "Keep the name under ${CustomFolders.MAX_NAME_LENGTH} characters."
+        }
+        val taken = DocumentGroup.entries.map { it.displayName } +
+            categoryDao.getAll().filter { CustomFolders.isCustom(it.id) && it.id != exceptId }.map { it.name }
+        require(taken.none { it.equals(clean, ignoreCase = true) }) { "A folder called “$clean” already exists." }
+        return clean
+    }
+
     fun storageBytes(): Long = storage.totalBytes()
 
     fun storedFileCount(): Int = storage.fileCount()
@@ -233,6 +288,7 @@ class DocumentRepository(
             categoryId = categoryId,
             categoryName = known?.displayName ?: category?.name ?: categoryId,
             categoryEmoji = known?.emoji ?: category?.emoji ?: "📄",
+            groupId = known?.group?.id ?: if (CustomFolders.isCustom(categoryId)) categoryId else "",
             groupName = known?.group?.displayName.orEmpty(),
             documentNumber = documentNumber,
             issueDate = issueDate,

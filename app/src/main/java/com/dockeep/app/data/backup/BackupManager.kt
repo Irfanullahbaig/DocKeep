@@ -16,6 +16,8 @@ import kotlinx.serialization.json.Json
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -33,29 +35,47 @@ class BackupManager(
     }
 
     suspend fun exportTo(uri: Uri) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(uri)?.use { raw -> writeBackup(raw) }
+            ?: error("Could not write the backup file.")
+    }
+
+    /** Writes a backup zip to [file] (used for cloud backups). Returns how many documents it holds. */
+    suspend fun exportToFile(file: File): Int = withContext(Dispatchers.IO) {
+        file.parentFile?.mkdirs()
+        file.outputStream().use { raw -> writeBackup(raw) }
+    }
+
+    suspend fun restoreFrom(uri: Uri) = withContext(Dispatchers.IO) {
+        restore { context.contentResolver.openInputStream(uri) }
+    }
+
+    suspend fun restoreFromFile(file: File) = withContext(Dispatchers.IO) {
+        restore { file.inputStream() }
+    }
+
+    private suspend fun writeBackup(raw: OutputStream): Int {
         val payload = BackupPayload(
             version = 1,
             exportedAt = System.currentTimeMillis(),
             categories = database.categoryDao().getAll().map { it.toBackup() },
             documents = database.documentDao().getAll().map { it.toBackup() }
         )
-        context.contentResolver.openOutputStream(uri)?.use { raw ->
-            ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
-                zip.putNextEntry(ZipEntry("dockeep-backup.json"))
-                zip.write(json.encodeToString(BackupPayload.serializer(), payload).toByteArray())
+        ZipOutputStream(BufferedOutputStream(raw)).use { zip ->
+            zip.putNextEntry(ZipEntry("dockeep-backup.json"))
+            zip.write(json.encodeToString(BackupPayload.serializer(), payload).toByteArray())
+            zip.closeEntry()
+            payload.documents.forEach { document ->
+                val file = storage.fileFor(document.relativePath)
+                if (!file.exists()) return@forEach
+                zip.putNextEntry(ZipEntry("files/${document.relativePath}"))
+                file.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
-                payload.documents.forEach { document ->
-                    val file = storage.fileFor(document.relativePath)
-                    if (!file.exists()) return@forEach
-                    zip.putNextEntry(ZipEntry("files/${document.relativePath}"))
-                    file.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
             }
-        } ?: error("Could not write the backup file.")
+        }
+        return payload.documents.size
     }
 
-    suspend fun restoreFrom(uri: Uri) = withContext(Dispatchers.IO) {
+    private suspend fun restore(open: () -> InputStream?) {
         // Unpack to a staging folder first (streamed, so large backups don't run out of memory)
         // and only replace the current library once the backup has been read successfully.
         val staging = File(context.cacheDir, "restore").apply {
@@ -64,7 +84,7 @@ class BackupManager(
         }
         try {
             var payload: BackupPayload? = null
-            context.contentResolver.openInputStream(uri)?.use { raw ->
+            open()?.use { raw ->
                 ZipInputStream(BufferedInputStream(raw)).use { zip ->
                     var entry = zip.nextEntry
                     while (entry != null) {

@@ -54,6 +54,8 @@ import com.dockeep.app.ui.home.HomeScreen
 import com.dockeep.app.ui.home.HomeViewModel
 import com.dockeep.app.ui.lock.LockScreen
 import com.dockeep.app.ui.onboarding.PermissionsOnboardingScreen
+import com.dockeep.app.ui.account.AccountScreen
+import com.dockeep.app.ui.account.AccountViewModel
 import com.dockeep.app.ui.settings.SettingsScreen
 import com.dockeep.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.launch
@@ -71,6 +73,7 @@ object Routes {
     const val HOME = "home"
     const val DOCUMENTS = "documents?categoryId={categoryId}&expiry={expiry}"
     const val SETTINGS = "settings"
+    const val ACCOUNT = "account"
     const val ADD = "add?categoryId={categoryId}&documentId={documentId}"
     const val DETAILS = "details/{documentId}"
 
@@ -270,7 +273,15 @@ private fun MainShell(
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     viewModel = dockeepViewModel<SettingsViewModel>(),
-                    authenticator = authenticator
+                    accountViewModel = dockeepViewModel<AccountViewModel>(),
+                    authenticator = authenticator,
+                    onOpenSignIn = { navController.navigate(Routes.ACCOUNT) }
+                )
+            }
+            composable(Routes.ACCOUNT) {
+                AccountScreen(
+                    viewModel = dockeepViewModel<AccountViewModel>(),
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(

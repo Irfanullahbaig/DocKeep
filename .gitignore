@@ -18,3 +18,6 @@
 /keystore.properties
 *.jks
 *.keystore
+
+# Firebase config for this app. Download it from the Firebase console into app/.
+/app/google-services.json
