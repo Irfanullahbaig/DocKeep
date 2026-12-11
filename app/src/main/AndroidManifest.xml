@@ -18,8 +18,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!--
-        DocKeep shows no ads, so Analytics must not read the advertising ID. Removing the
-        permission keeps the Play Console "Advertising ID" declaration a simple "No".
+        DocKeep's audience includes children, so neither ads nor Analytics may read the
+        advertising ID (Google Play Families policy). Ads are requested as child-directed,
+        G-rated and non-personalized (see ads/Ads.kt), which works without it.
     -->
     <uses-permission
         android:name="com.google.android.gms.permission.AD_ID"
@@ -95,6 +96,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_dockeep" />
+
+        <!-- AdMob app ID; set per build type in app/build.gradle.kts. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
 
         <!-- Analytics: count users and app opens, without ad tracking or personalized ads. -->
         <meta-data
