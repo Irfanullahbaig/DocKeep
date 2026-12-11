@@ -1,6 +1,7 @@
 package com.dockeep.app
 
 import android.app.Application
+import com.dockeep.app.ads.Ads
 import com.dockeep.app.cloud.CloudBackup
 import com.dockeep.app.di.AppContainer
 import com.dockeep.app.notifications.ExpiryNotifications
@@ -23,6 +24,7 @@ class DocKeepApplication : Application() {
         runCatching { ExpiryNotifications.ensureChannel(this) }
         runCatching { PushNotifications.ensureChannel(this) }
         runCatching { PushNotifications.subscribe(this) }
+        runCatching { Ads.initialize(this) }
         applicationScope.launch {
             runCatching { container.documentRepository.seedIfNeeded() }
             runCatching { container.fileStorage.clearStaleTemps() }

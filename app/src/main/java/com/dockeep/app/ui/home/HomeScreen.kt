@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dockeep.app.ads.BannerAd
 import com.dockeep.app.data.storage.LocalFileStorage
 import com.dockeep.app.domain.DocumentItem
 import com.dockeep.app.ui.components.CategoryCard
@@ -60,6 +61,7 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { BannerAd() },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAdd,

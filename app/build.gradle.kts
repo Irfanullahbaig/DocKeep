@@ -9,6 +9,14 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+// AdMob IDs. Debug builds always use Google's sample test IDs, so tapping your own ads while
+// testing can't get the account flagged. Release builds read ADMOB_APP_ID and
+// ADMOB_BANNER_ID from gradle.properties.
+val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
+val admobTestBannerId = "ca-app-pub-3940256099942544/9214589741"
+val admobAppId = (findProperty("ADMOB_APP_ID") as String?) ?: admobTestAppId
+val admobBannerId = (findProperty("ADMOB_BANNER_ID") as String?) ?: admobTestBannerId
+
 // Release signing comes from keystore.properties in the project root (git-ignored), with
 // storeFile, storePassword, keyAlias and keyPassword. Without it, release builds fall back to
 // the debug key, which Google Play rejects.
@@ -42,6 +50,8 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["admobAppId"] = admobAppId
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
@@ -55,6 +65,8 @@ android {
             )
         }
         debug {
+            manifestPlaceholders["admobAppId"] = admobTestAppId
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobTestBannerId\"")
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
@@ -67,6 +79,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -122,6 +135,8 @@ dependencies {
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
     implementation(libs.play.services.auth)
+    // Banner ads (AdMob), set up for a Families audience: see ads/Ads.kt.
+    implementation(libs.play.services.ads)
     testImplementation("junit:junit:4.13.2")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
