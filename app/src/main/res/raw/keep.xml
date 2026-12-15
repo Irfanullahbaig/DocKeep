@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    CloudAccount.webClientId() looks up default_web_client_id by name (getIdentifier), which the
+    release resource shrinker can't see, so it deleted the string and hid "Continue with Google".
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/default_web_client_id" />
